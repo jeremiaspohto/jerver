@@ -47,7 +47,7 @@
 - Original RAM: 2× SK hynix 8 GB DDR4-2400. Installed my 2× Ripjaws for a total of 32 GB
 - Also found a HyperX Fury 2×4 GB kit, kept as spares, its kinda bad, but good to keep :)
 - Windows Task Manager confirmed **32 GB, 4/4 slots, but 2133 MHz instead of 2400**
-- **Why:** OptiPlex BIOS doesn't support XMP, so the Ripjaws run at their default speed and all sticks run at the speed of the slowest one. Doesn't matter for my use. 211 MHz is plenty, esp with 32 gigs of it.
+- **Why:** OptiPlex BIOS doesn't support XMP, so the Ripjaws run at their default speed and all sticks run at the speed of the slowest one. Doesn't matter for my use. 2133 MHz is plenty, esp with 32 gigs of it.
 - Network card is an **Intel I219-LM** (business version), not I219-V as I first thought. Shouldnt matter.
 - PSU is 180 W 80 PLUS Platinum if anyone cares
 
@@ -92,3 +92,82 @@
 ### Lynis baseline (before hardening)
 - Installed Lynis 3.1.6 from the Ubuntu repository and ran `sudo lynis audit system`
 - **Hardening index: 61/100** (BEFORE HARDENING)
+
+
+
+
+
+## 2026-12-05 (NIGHT) – Hardening starts
+
+### SSH hardening
+- Created `/etc/ssh/sshd_config.d/10-hardening.conf`: no root login, no passwords, `AllowUsers jere`, `MaxAuthTries 3`, `LoginGraceTime 30`, X11 forwarding off, idle sessions closed after ~10 min
+- Named the file `10-` on purpose: OpenSSH uses the **first** value it finds and reads files in alphabetical order, so a `99-` file could be overridden by the installer's `50-cloud-init.conf`
+- Tested with `sudo sshd -t` before restarting, kept the old session open, and logged in from a new tab
+- Verified the active settings with `sudo sshd -T | grep ...`
+- Self-test from the server to itself gave `Permission denied (publickey)` with no password prompt, which confirmed password login is off
+
+### Firewall (UFW)
+- Default deny incoming, allow outgoing
+- SSH allowed **only from the LAN** (192.168.0.0/24) with `limit` (6+ attempts in 30 s gets blocked)
+- Allowed SSH **before** enabling the firewall, so I wouldn't lock myself out
+- Copied the SSH config to the repo with `scp`
+
+## 2026-12-06 – Hardening continues
+
+### fail2ban
+- Installed fail2ban and wrote `/etc/fail2ban/jail.local`: sshd jail (5 fails in 10 min = 1 h ban) and recidive jail (3 bans in a day = 1 week ban), bans done through UFW
+- **Problem:** only the sshd jail showed up
+- **Cause:** apt started fail2ban right after install, before I wrote my config, and `systemctl enable --now` doesn't restart a running service
+- **Solution:** `sudo systemctl restart fail2ban`, then both jails were running
+- **Test:** tried logging in as `hacker` from my mom's laptop 5 times. The 6th attempt timed out, fail2ban banned the laptop's IP, and a REJECT rule appeared at the top of UFW. Unbanned it afterwards with `fail2ban-client set sshd unbanip`
+
+### Automatic security updates
+- unattended-upgrades was already active. Added my own `52unattended-upgrades-local`: automatic reboot at 04:00 when needed, and removal of old kernels and unused packages
+- Verified with `apt-config dump`, a dry run, and `systemctl list-timers`
+
+### Kernel network hardening (sysctl)
+- `/etc/sysctl.d/99-hardening.conf`: reverse path filtering, ignore ICMP redirects and source routing, log martian packets, SYN cookies, ignore broadcast pings, hide kernel pointers and dmesg from normal users
+- Left IP forwarding alone on purpose (Tailscale or containers might need it later)
+
+### rkhunter
+- Installed with `--no-install-recommends` (otherwise it pulls in a mail server)
+- First scan gave 3 warnings. Checked each one before whitelisting:
+  - PermitRootLogin "not set": rkhunter only reads the main `sshd_config`, not the `.d` folder. Already verified as `no` with `sshd -T`
+  - `/etc/.updated` and `/etc/.resolv.conf.systemd-resolved.bak`: both files say inside that systemd created them
+- Whitelisted them in `/etc/rkhunter.conf.local`. The re-scan was clean
+- Turned on daily scans and automatic baseline updates after apt upgrades (otherwise every update causes false alarms)
+
+### Ubuntu Pro
+- Decided **not** to enable it, to keep jerver independent from outside accounts. Main repo security updates and automatic patching are already in place
+
+### Lynis quick wins
+- Installed `libpam-tmpdir`, `apt-listchanges`, `debsums`, `apt-show-versions`, `libpam-pwquality`
+- More SSH settings: `LogLevel VERBOSE` (logs which key logged in), agent and TCP forwarding off, `MaxSessions 2`, `TCPKeepAlive no`, legal banner
+- Legal banner in `/etc/issue` and `/etc/issue.net`
+- `UMASK 027` in `/etc/login.defs`. Side effect: files I create with sudo are now root-only (640). Good for security, but I need to remember `chmod` if a non-root service has to read a file
+- Blocked unused network protocols (dccp, sctp, rds, tipc) in `/etc/modprobe.d/`
+- **Problem:** `apt purge '?config-files'` asked if I want to remove all GRUB 2 files from `/boot/grub`
+- **Cause:** the leftover package was `grub-pc` (the legacy BIOS version), but UEFI GRUB uses the same folder
+- **Solution:** answered No, then checked `grub.cfg` exists, `grub-efi-amd64` and `shim-signed` are installed, and ran `update-grub`
+- Removed the old 7.0.0-30 kernel with `apt autoremove` after checking the list and that the running kernel was 7.0.0-44
+- **Reboot test passed:** the server came back by itself, with UFW and both fail2ban jails running
+
+### Lynis suggestions I skipped and why
+- GRUB password: physical threat, covered by BIOS password and disabling USB boot
+- Separate /home and /var partitions: not worth it on a single-disk home server; LVM has free space if needed
+- Changing the SSH port: security through obscurity; SSH is LAN-only and key-only anyway
+- Password expiry: NIST SP 800-63B advises against forced periodic password changes, and SSH doesn't use passwords
+- Password hashing rounds: Ubuntu already uses yescrypt
+- apt-listbugs: uses Debian's bug tracker, doesn't fit Ubuntu
+- Remote log host: no second server (yet)
+- auditd, process accounting, AIDE, systemd service sandboxing: later / on Minecraft day
+
+### Lynis scores
+| Stage | Score |
+|---|---|
+| Fresh install | 61 |
+| + UFW, fail2ban, rkhunter, auto-updates, sysctl | 69 |
+| + Lynis quick wins | 75 |
+
+### Repo
+- Added all hardening configs to `configs/` and a `.gitattributes` (`* text=auto eol=lf`) so Linux configs keep Linux line endings

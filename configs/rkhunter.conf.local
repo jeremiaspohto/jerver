@@ -1,0 +1,5 @@
+# Root login is set in /etc/ssh/sshd_config.d/10-hardening.conf (verified with sshd -T)
+ALLOW_SSH_ROOT_USER=unset
+# Known Ubuntu system files
+ALLOWHIDDENFILE=/etc/.updated
+ALLOWHIDDENFILE=/etc/.resolv.conf.systemd-resolved.bak

@@ -68,7 +68,7 @@
 - **Problem 2:** the install hung on "copying metadata from /cdrom" for 30+ minutes
 - **Investigation:** opened a shell from the installer's Help menu and read the logs:
   - `curtin-install.log` said "Installation finished", so the base system was installed
-  - `ps aux` showed no processes running
+  - `ps aux` showed no apt/dpkg/curtin processes running
   - `subiquity-server-info.log` showed the installer stuck in a `"WAITING"` state since the base install finished
   - `/target/usr/sbin/sshd` and the user config file were missing, so the system would have been unusable
 - **Cause found later:** the profile screen (name, server name, username, password) never appeared in attempt 1, so the installer was waiting for information it never got. Couldn't confirm why the screen was skipped, because the logs were lost on reboot
@@ -171,3 +171,43 @@
 
 ### Repo
 - Added all hardening configs to `configs/` and a `.gitattributes` (`* text=auto eol=lf`) so Linux configs keep Linux line endings
+
+
+
+
+
+
+## 2026-12-07 – Pi-hole
+
+### Install
+- Installed Pi-hole v6 with the official script. Downloaded it first and ran it separately instead of `curl | bash`, because the one-liner can hang on Ubuntu 26.04 and this way I could look at the script before running it as root
+- Ran it with `umask 022`, because my hardening set the default to 027 and Pi-hole's own user might not have been able to read its files
+- Upstream DNS: Quad9 (filtered, DNSSEC), blocks known malware domains too. Skipped the ECS version for privacy
+- Blocklist: StevenBlack (about 80 600 domains)
+- UFW: ports 53, 80 and 443 allowed only from the LAN. No DHCP ports, the Deco still handles DHCP
+
+### Testing on my own PC first
+- Before: `doubleclick.net` resolved to real addresses through the ISP's DNS. After: `0.0.0.0`
+- Query Log showed Pi-hole blocking an Opera domain hidden behind a CNAME
+- Cached answers took about 15 µs, forwarded ones about 13 ms
+
+| Service | Result |
+|---|---|
+| Bank login | Works |
+| Moodle, Teams | Works |
+| Steam (Deadlock) | Works |
+| Discord call | Works |
+| Hintaopas links | Works |
+| Google sponsored links | Works |
+
+### Whole house
+- Set Primary DNS to 192.168.0.10 in the Deco's DHCP settings. Left Secondary empty, because devices could use it to bypass Pi-hole
+- Rollback: clear Primary DNS and reconnect the devices
+- **Problem:** my iPhone said the network isn't compatible with iCloud Private Relay
+- **Cause:** Pi-hole blocks Private Relay's domains by default, because it would bypass the filtering
+- **Solution:** chose "Use Without Private Relay" for the home network
+- Put my PC back on automatic DNS, and it got Pi-hole from the Deco
+- My mom tested it too: no more ads for her hooray 
+- **Reboot test passed:** Pi-hole, fail2ban and UFW came back by themselves
+- Limitation: if jerver is down, DNS stops working for the whole house
+- Gotta take good care of jerver

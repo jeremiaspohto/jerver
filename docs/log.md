@@ -211,3 +211,64 @@
 - **Reboot test passed:** Pi-hole, fail2ban and UFW came back by themselves
 - Limitation: if jerver is down, DNS stops working for the whole house
 - Gotta take good care of jerver
+- Exported the Pi-hole settings with Teleporter. It warned that plain HTTP isn't encrypted, so I switched to the HTTPS admin page (self-signed certificate)
+
+### Change of plans
+- Dropped Samba: the family already has enough cloud storage, so nobody would use it
+- No backup drive for now, because there's nothing important on jerver yet. Might get a used one when the Minecraft world is in real use
+
+## 2026-12-07 (EVENING) – Minecraft server
+
+### Choosing the server software
+- First planned to use Paper, but I want to play the **Homestead 2.0.1** modpack with friends. It needs Fabric (Minecraft 1.20.1), and Paper can't run Fabric mods
+- Used the official server pack and Java 21, which its README recommends. Max 8 players
+
+### User and storage
+- Made a system user `minecraft` that can't log in and has no sudo
+- Made a separate 50 GB LVM volume for `/opt/minecraft`, so a growing world can't fill the system disk and take Pi-hole down with it
+- Copied the pack to jerver with `scp` and looked inside the zip and the start script before running anything
+- SHA-256 of the zip: `c00faa8e2e98cec40e1d2fcc49a8947fa6db679d9f30a9a0b05d30e98a20d244` (the pack page has no official one to compare with)
+- Some files came out of the zip writable by everyone, fixed with `chmod`
+
+### systemd service instead of the start script
+- The pack's script restarts the server in a loop. I let systemd handle that, so it also starts at boot and stops cleanly
+- 12 GB of RAM for Java, hard limit 18 GB, and lower CPU priority than Pi-hole
+- Sandboxed, because it runs about 300 mods from different authors and is open to the internet. It can't see my home folder, can't gain root through sudo and can write almost only to `/opt/minecraft`
+- Console commands go through a systemd socket (`/run/minecraft.stdin`)
+- **Problem:** I sent whitelist commands, but the log was empty
+- **Cause:** I had skipped creating the socket file and hadn't started the server. `tee` had made a normal file where the console should be
+- **Solution:** deleted the file, created the socket and started the service
+
+| Service | Exposure score (lower is better) |
+|---|---|
+| Minecraft | 3.1 |
+| Pi-hole | 9.0 |
+| SSH | 9.6 |
+| fail2ban | 9.6 |
+
+- Left the others as they are: SSH and Pi-hole are only reachable from the LAN, and fail2ban doesn't listen on the network
+
+### Testing
+- First start took about 4 minutes, because it had to create the world
+- Joined from my own PC and placed a few blocks
+- **Restart test passed:** the world was saved, the server was back in about 1 minute and my blocks were still there
+- "Can't keep up" showed up twice (2–3 seconds behind), once right after the first start. Need to test lag with more players
+
+### Opening it to the internet
+- Whitelist and online mode were on before I opened anything
+- UFW and the Deco's port forwarding: only 25565/TCP (game) and 24454/UDP (voice chat)
+- An outside status site could see the server, so there's no CGNAT
+- Pi-hole's admin page did **not** open from my phone on 4G, which is what I wanted
+
+### Dynamic DNS
+- My public IP can change, so I made a free DuckDNS name for friends to use
+- Own script, run every 5 minutes by a systemd timer. The token is in a root-only file and not in this repo
+- **Problem:** DuckDNS answered `KO`
+- **Cause:** the token file was empty (0 bytes), because pasting it into a hidden prompt didn't work
+- **Solution:** pasted it with `nano` instead, then got `OK`
+- Replaced the real name with a placeholder in the repo, because anyone could look up my IP from it
+
+### Still to do
+- Test with a friend: joining, voice chat and lag
+- Automated backups and a restore test. Until then it's a test world
+

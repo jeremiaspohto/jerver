@@ -1,0 +1,8 @@
+#!/bin/bash
+# Tells DuckDNS our current public IP
+set -euo pipefail
+TOKEN=$(cat "$CREDENTIALS_DIRECTORY/token")
+# URL goes in through stdin so the token is not visible in the process list
+RESULT=$(curl -fsS --max-time 20 -K - <<< "url = \"https://www.duckdns.org/update?domains=${DUCKDNS_NAME}&token=${TOKEN}&ip=\"")
+echo "DuckDNS: $RESULT"
+[ "$RESULT" = "OK" ]

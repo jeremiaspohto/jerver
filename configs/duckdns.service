@@ -1,0 +1,14 @@
+[Unit]
+Description=Update DuckDNS address
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+DynamicUser=yes
+Environment=DUCKDNS_NAME=YOUR_NAME
+LoadCredential=token:/etc/duckdns.token
+ExecStart=/usr/local/bin/duckdns-update
+ProtectHome=true
+PrivateDevices=true
+CapabilityBoundingSet=

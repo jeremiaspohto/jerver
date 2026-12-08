@@ -1,0 +1,63 @@
+#!/bin/bash
+# Nightly backup of jerver: Minecraft, Pi-hole settings and /etc
+set -euo pipefail
+umask 077
+
+DEST=/srv/backup
+KEY=/etc/jerver-backup.pub
+KEEP=7
+NAME="jerver-$(date +%F_%H%M%S).tar.zst"
+WORK=""
+SAVING_OFF=0
+
+mc() { timeout 5 bash -c 'printf "%s\n" "$1" > /run/minecraft.stdin' _ "$1"; }
+
+cleanup() {
+    if [ "$SAVING_OFF" = 1 ]; then mc "save-on" || true; fi
+    if [ -n "$WORK" ]; then rm -rf "$WORK"; fi
+}
+trap cleanup EXIT
+
+# Stop if the backup SSD is missing, so the system disk never fills up
+mountpoint -q "$DEST" || { echo "ERROR: $DEST is not mounted"; exit 1; }
+WORK=$(mktemp -d "$DEST/.work.XXXXXX")
+
+# Pi-hole settings and the list of installed packages
+mkdir "$WORK/extra"
+(cd "$WORK/extra" && pihole-FTL --teleporter)
+apt-mark showmanual > "$WORK/extra/packages.txt"
+
+# Pause world saving so the files don't change during the copy
+if systemctl is-active --quiet minecraft; then
+    SAVING_OFF=1
+    mc "save-off"
+    sleep 2
+    START=$(date +%s)
+    mc "save-all flush"
+    for i in {1..90}; do
+        LOG=$(journalctl -u minecraft --since "@$START" -o cat)
+        [[ $LOG == *"Saved the game"* ]] && break
+        [ "$i" = 90 ] && { echo "ERROR: Minecraft did not confirm the save"; exit 1; }
+        sleep 2
+    done
+fi
+
+# tar exit code 1 only means a file changed while it was read
+tar --zstd -cf "$WORK/$NAME" --exclude='opt/minecraft/server/logs' \
+    -C / opt/minecraft/server etc -C "$WORK" extra || [ $? -eq 1 ]
+
+if [ "$SAVING_OFF" = 1 ]; then mc "save-on"; SAVING_OFF=0; fi
+
+# Check the archive, then make an encrypted copy for OneDrive
+zstd -tq "$WORK/$NAME"
+age -R "$KEY" -o "$WORK/jerver-latest.tar.zst.age" "$WORK/$NAME"
+chgrp jere "$WORK/jerver-latest.tar.zst.age"
+chmod 640 "$WORK/jerver-latest.tar.zst.age"
+
+mv "$WORK/$NAME" "$DEST/nightly/"
+mv "$WORK/jerver-latest.tar.zst.age" "$DEST/offsite/"
+
+# Keep only the newest backups
+find "$DEST/nightly" -name 'jerver-*.tar.zst' | sort | head -n -"$KEEP" | xargs -r rm --
+
+echo "Backup OK: $NAME ($(du -h "$DEST/nightly/$NAME" | cut -f1))"

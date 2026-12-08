@@ -1,0 +1,8 @@
+[Unit]
+Description=Back up jerver to the backup SSD
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/jerver-backup
+Nice=19
+IOSchedulingClass=idle

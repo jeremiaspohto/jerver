@@ -268,7 +268,42 @@
 - **Solution:** pasted it with `nano` instead, then got `OK`
 - Replaced the real name with a placeholder in the repo, because anyone could look up my IP from it
 
+
+
+
+
+
+## 2026-12-08 – Backups
+
+### Change of plans
+- Got an unused 240 GB SSD (Kingston UV400) from my own PC, so I got a backup drive for free after all
+- SMART check before using it: passed, 59% life left, no reallocated or uncorrectable sectors
+- The Dell's caddy is made for 3.5" drives, so the SSD is held in place with duct tape :p
+
+### Nightly backup
+- Own script, run by a systemd timer at 06:00. First planned 03:30, but people are sometimes still playing then. Moved the automatic update reboot from 04:00 to 06:30 for the same reason
+- Saves the Minecraft server, `/etc`, Pi-hole settings and the list of installed packages. Keeps 7 backups
+- Pauses world saving during the copy, so the files don't change halfway
+- Stops if the SSD isn't mounted, so it can't fill the system disk by accident
+- First run: 1.2 GB in 11 seconds
+
+### Off-site copy
+- My PC downloads an encrypted copy to OneDrive every Sunday and keeps 4. With the live data and the SSD, this follows the 3-2-1 rule!!
+- The PC fetches the file, so there's no OneDrive login on a server that's open to the internet
+- It uses its own SSH key that can only download that one file, and only from the LAN
+- Encrypted with `age`. jerver only has the public key, so it can't open the encrypted copies
+- **Problem:** `age` on jerver gave an error with the key I made on my PC
+- **Cause:** my PC had a newer version that makes post-quantum keys, and Ubuntu's version (1.2.1) doesn't support them
+- **Solution:** made a standard key with jerver's version and saved it only on my PC. hackers come get my minecraft world if u can
+
+### Testing
+- **Restore test passed:** renamed the world folder, restored it from the backup, and `diff` found no differences. The server started and everything was fine in-game
+- **Off-site test passed:** decrypted the copy on my PC, and its SHA-256 matched the backup on jerver
+- **Friend test passed:** a friend joined over the internet
+- 7 players at once on 7 Dec: no lag, but chunks loaded slowly when exploring. Probably because creating new terrain is heavy for a 4-core CPU
+
 ### Still to do
-- Test with a friend: joining, voice chat and lag
-- Automated backups and a restore test. Until then it's a test world
+- Check that the first automatic backup ran
+- Final Lynis run
+- Measure power use
 

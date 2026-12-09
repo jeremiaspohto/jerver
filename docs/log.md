@@ -307,3 +307,23 @@
 - Final Lynis run
 - Measure power use
 
+
+
+
+
+## 2026-12-09 – Maintenance window and final checks
+
+### Server restarted at 06:12
+- A friend was kicked from Minecraft, and when they tried to reconnect they got "Connection refused"
+- The server was back in about a minute, but I wanted to know why it stopped
+- **Cause:** the logs showed that the automatic updates installed a new libc, dbus and kernel at 06:11. After that, needrestart restarted every service using the old libraries, including Minecraft
+- Ubuntu runs the updates at a random time between 06:00 and 07:00, so it can happen while people are playing
+- **Solution:** fixed the update time to 06:15. Now everything happens in one maintenance window: backup at 06:00, updates at 06:15, reboot at 06:30 only if needed
+
+### Checks
+- First automatic backup ran at 06:00: 1.2 GB in 14 seconds
+- The kernel update rebooted jerver at 06:30. Everything came back by itself, including the backup SSD
+- All firmware is up to date. The NVMe's firmware had been updated earlier
+- **Final Lynis score: 75.** It first showed 69, because two security updates had come out after the morning's update run. After installing them, it was back to 75 with all services running
+
+
